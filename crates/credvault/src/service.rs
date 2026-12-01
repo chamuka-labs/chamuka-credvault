@@ -6,7 +6,7 @@
 //!   UPDATE` on the row, so concurrent fetchers serialise instead of stampeding the
 //!   provider.
 
-use sqlx::Transaction;
+use sqlx::{AssertSqlSafe, Transaction};
 
 use crate::db::{Db, Pool, LOCK_FOR_UPDATE, NOW};
 use time::{Duration, OffsetDateTime};
@@ -289,11 +289,11 @@ async fn claim_flow(
     nonce: &str,
     now: OffsetDateTime,
 ) -> Result<Option<ClaimedFlow>, Error> {
-    let row = sqlx::query_as::<_, ClaimedFlow>(&format!(
+    let row = sqlx::query_as::<_, ClaimedFlow>(AssertSqlSafe(format!(
         "UPDATE oauth_flows SET consumed_at = {NOW} \
          WHERE nonce = $1 AND consumed_at IS NULL AND expires_at > $2 \
          RETURNING tenant_id, external_user_id, account_key, pkce_verifier, instance"
-    ))
+    )))
     .bind(nonce)
     .bind(now)
     .fetch_optional(pool)
@@ -329,7 +329,7 @@ pub async fn store_api_key(
     let aad = aad_for(tenant_id, &spec.id, external_user_id, account_key);
     let enc = keyring.encrypt(api_key, &aad)?;
     let id = new_id();
-    let row = sqlx::query_as::<_, Connection>(&format!(
+    let row = sqlx::query_as::<_, Connection>(AssertSqlSafe(format!(
         "INSERT INTO connections \
          (id, tenant_id, provider, external_user_id, account_key, enc_access_token, \
           enc_refresh_token, token_type, scopes, expires_at, status, refresh_attempts, instance) \
@@ -339,7 +339,7 @@ pub async fn store_api_key(
            token_type = 'ApiKey', expires_at = NULL, status = 'active', \
            refresh_attempts = 0, last_error = NULL, updated_at = {NOW} \
          RETURNING {COLS}"
-    ))
+    )))
     .bind(id)
     .bind(tenant_id)
     .bind(&spec.id)
@@ -378,7 +378,7 @@ async fn upsert_from_token(
         .unwrap_or_else(|| spec.default_scopes.join(&spec.scope_separator));
     let id = new_id();
 
-    let row = sqlx::query_as::<_, Connection>(&format!(
+    let row = sqlx::query_as::<_, Connection>(AssertSqlSafe(format!(
         "INSERT INTO connections \
          (id, tenant_id, provider, external_user_id, account_key, enc_access_token, \
           enc_refresh_token, token_type, scopes, expires_at, status, refresh_attempts, instance) \
@@ -390,7 +390,7 @@ async fn upsert_from_token(
            expires_at = EXCLUDED.expires_at, status = 'active', refresh_attempts = 0, \
            last_error = NULL, instance = EXCLUDED.instance, updated_at = {NOW} \
          RETURNING {COLS}"
-    ))
+    )))
     .bind(id)
     .bind(tenant_id)
     .bind(&spec.id)
@@ -535,11 +535,11 @@ fn apply_token(
 }
 
 async fn persist_refresh(tx: &mut Transaction<'_, Db>, conn: &Connection) -> Result<(), Error> {
-    sqlx::query(&format!(
+    sqlx::query(AssertSqlSafe(format!(
         "UPDATE connections SET enc_access_token=$1, enc_refresh_token=$2, expires_at=$3, \
          scopes=$4, status=$5, refresh_attempts=$6, last_refresh_at=$7, last_error=$8, \
          updated_at={NOW} WHERE id=$9",
-    ))
+    )))
     .bind(&conn.enc_access_token)
     .bind(&conn.enc_refresh_token)
     .bind(conn.expires_at)
@@ -561,10 +561,10 @@ async fn lock_connection(
     external_user_id: &str,
     account_key: &str,
 ) -> Result<Option<Connection>, Error> {
-    let row = sqlx::query_as::<_, Connection>(&format!(
+    let row = sqlx::query_as::<_, Connection>(AssertSqlSafe(format!(
         "SELECT {COLS} FROM connections WHERE tenant_id=$1 AND provider=$2 \
          AND external_user_id=$3 AND account_key=$4{LOCK_FOR_UPDATE}"
-    ))
+    )))
     .bind(tenant_id)
     .bind(provider)
     .bind(external_user_id)
@@ -598,9 +598,9 @@ pub async fn refresh_one(
     id: &str,
 ) -> Result<Option<String>, Error> {
     let mut tx = pool.begin().await?;
-    let row = sqlx::query_as::<_, Connection>(&format!(
+    let row = sqlx::query_as::<_, Connection>(AssertSqlSafe(format!(
         "SELECT {COLS} FROM connections WHERE id=$1{LOCK_FOR_UPDATE}"
-    ))
+    )))
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -617,9 +617,9 @@ pub async fn refresh_one(
 }
 
 pub async fn list_connections(pool: &Pool, tenant_id: &str) -> Result<Vec<Connection>, Error> {
-    let rows = sqlx::query_as::<_, Connection>(&format!(
+    let rows = sqlx::query_as::<_, Connection>(AssertSqlSafe(format!(
         "SELECT {COLS} FROM connections WHERE tenant_id=$1 ORDER BY provider, account_key"
-    ))
+    )))
     .bind(tenant_id)
     .fetch_all(pool)
     .await?;
@@ -629,9 +629,10 @@ pub async fn list_connections(pool: &Pool, tenant_id: &str) -> Result<Vec<Connec
 /// Re-encrypt every connection whose blobs predate the active key version.
 /// Safe to run repeatedly; only rewrites rows that need it.
 pub async fn rotate_keys(pool: &Pool, keyring: &Keyring) -> Result<u64, Error> {
-    let rows = sqlx::query_as::<_, Connection>(&format!("SELECT {COLS} FROM connections"))
-        .fetch_all(pool)
-        .await?;
+    let rows =
+        sqlx::query_as::<_, Connection>(AssertSqlSafe(format!("SELECT {COLS} FROM connections")))
+            .fetch_all(pool)
+            .await?;
     let active = keyring.active_version();
     let mut rotated = 0u64;
     for c in rows {
@@ -654,7 +655,7 @@ pub async fn rotate_keys(pool: &Pool, keyring: &Keyring) -> Result<u64, Error> {
             }
             None => None,
         };
-        sqlx::query(&format!("UPDATE connections SET enc_access_token=$1, enc_refresh_token=$2, updated_at={NOW} WHERE id=$3"))
+        sqlx::query(AssertSqlSafe(format!("UPDATE connections SET enc_access_token=$1, enc_refresh_token=$2, updated_at={NOW} WHERE id=$3")))
             .bind(enc_access)
             .bind(enc_refresh)
             .bind(&c.id)
@@ -678,9 +679,9 @@ pub async fn delete_connection(pool: &Pool, tenant_id: &str, id: &str) -> Result
 /// id-addressed reads, so a connection id leaked or guessed by one tenant never resolves
 /// another tenant's row.
 async fn fetch_by_id(pool: &Pool, tenant_id: &str, id: &str) -> Result<Option<Connection>, Error> {
-    let row = sqlx::query_as::<_, Connection>(&format!(
+    let row = sqlx::query_as::<_, Connection>(AssertSqlSafe(format!(
         "SELECT {COLS} FROM connections WHERE id=$1 AND tenant_id=$2"
-    ))
+    )))
     .bind(id)
     .bind(tenant_id)
     .fetch_optional(pool)

@@ -60,7 +60,10 @@ async fn memory_pool() -> sqlx::SqlitePool {
         .await
         .expect("open sqlite");
     for stmt in SCHEMA.split(';').filter(|s| !s.trim().is_empty()) {
-        sqlx::query(stmt).execute(&pool).await.expect("schema");
+        sqlx::query(sqlx::AssertSqlSafe(stmt))
+            .execute(&pool)
+            .await
+            .expect("schema");
     }
     pool
 }

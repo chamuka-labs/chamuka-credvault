@@ -18,18 +18,18 @@ homepage = "https://github.com/chamuka-labs/credvault"
 # Shared dependency versions. Each crate opts in with `<dep>.workspace = true` and may
 # add crate-specific features on top. One place to bump a version for the whole tree.
 [workspace.dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
 axum = { version = "0.7", features = ["json", "query"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "timeout"] }
-sqlx = { version = "0.8", default-features = false, features = [
-    "runtime-tokio-rustls", "postgres", "time", "macros", "migrate",
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "runtime-tokio", "tls-rustls", "postgres", "time", "macros", "migrate",
 ] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "1"
-anyhow = "1"
+anyhow = "1.0.103"
 secrecy = "0.8"
 zeroize = "1"
 aes-gcm-siv = "0.11"

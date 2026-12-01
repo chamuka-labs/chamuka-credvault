@@ -33,6 +33,10 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      checks: write
     steps:
       - uses: actions/checkout@v6
       - name: cargo audit (RUSTSEC advisories)

@@ -1,7 +1,7 @@
 # ─── Build stage ──────────────────────────────────────────────────────────────
 # Base images are pinned by digest for reproducible, tamper-evident builds; the tag is
 # kept for readability. Dependabot bumps the digest when the upstream tag moves.
-FROM rust:1.96-slim-bookworm@sha256:b5f842fac1e3b4ff718a652a8e0173b62d9403ec826ef4998880b9347db30684 AS builder
+FROM rust:1.99-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS builder
 WORKDIR /app
 
 # Cache dependencies separately from source for fast incremental image builds.
